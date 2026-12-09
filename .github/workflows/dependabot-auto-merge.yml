@@ -2,16 +2,43 @@ name: Dependabot auto-merge
 on: pull_request
 
 permissions:
+  actions: read
   contents: write
   pull-requests: write
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
-      - name: Enable auto-merge
-        run: gh pr merge --auto --merge "$PR_URL"
+      - name: Wait for PHP Composer and merge the tested commit
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          deadline=$((SECONDS + 840))
+          while (( SECONDS < deadline )); do
+            result=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/php.yml/runs" \
+              -f event=push -f branch="$HEAD_REF" -f head_sha="$HEAD_SHA" -f per_page=1 \
+              --jq '.workflow_runs[0].conclusion // empty')
+
+            case "$result" in
+              success)
+                gh pr merge --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
+                exit
+                ;;
+              "")
+                sleep 10
+                ;;
+              *)
+                echo "PHP Composer concluded with $result for $HEAD_SHA."
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Timed out waiting for PHP Composer for $HEAD_SHA."
+          exit 1
