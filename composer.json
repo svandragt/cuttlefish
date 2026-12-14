@@ -30,7 +30,7 @@
     "config": {
         "process-timeout": 0,
         "platform": {
-            "php": "8.3"
+            "php": "8.3.37"
         },
         "sort-packages": true
     },
